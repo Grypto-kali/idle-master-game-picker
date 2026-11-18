@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -16,41 +16,48 @@ namespace idle_master_game_picker
 {
     public partial class Form1 : Form
     {
-        // --- Top controls ---
-        private readonly TextBox txtApiKey = new() { PlaceholderText = "Steam Web API key", Width = 280 };
-        private readonly TextBox txtIdentity = new() { PlaceholderText = "SteamID64 OR profile URL OR vanity name", Width = 420 };
-        private readonly Button btnFetch = new() { Text = "Fetch games" };
-        private readonly TextBox txtSearch = new() { PlaceholderText = "Search games…", Width = 260 };
-        private readonly Button btnSelectAll = new() { Text = "Select all (visible)" };
-        private readonly Button btnDeselectAll = new() { Text = "Deselect all (visible)" };
-        private readonly Button btnClearAll = new() { Text = "Clear all selections" };
+        // ---------------- Colors ----------------
+        private static readonly Color BgForm = Color.FromArgb(32, 32, 35);
+        private static readonly Color BgInput = Color.FromArgb(50, 50, 55);
+        private static readonly Color BgList = Color.FromArgb(45, 47, 48);
+        private static readonly Color BgButton = Color.FromArgb(70, 72, 75);
+        private static readonly Color BorderButton = Color.FromArgb(90, 92, 94);
+        private static readonly Color FgText = Color.Gainsboro;
+        private static readonly Color FgInput = Color.WhiteSmoke;
+
+        // --- Row 1: credentials ---
+        private readonly TextBox txtApiKey = new() { PlaceholderText = "Steam Web API key", Width = 240 };
+        private readonly TextBox txtIdentity = new() { PlaceholderText = "SteamID64 / profile URL / vanity name", Width = 320 };
+        private readonly Button btnFetch = new() { Text = "Fetch games", AutoSize = true };
+        private readonly Button btnForgetTop = new() { Text = "Forget", AutoSize = true };
+        private readonly Button btnForgetHelp = new() { Text = "?", Width = 30, Height = 28 };
+
+        // --- Row 2: search and selection ---
+        private readonly TextBox txtSearch = new() { PlaceholderText = "Search games...", Width = 260 };
+        private readonly Button btnSelectAll = new() { Text = "Select all (visible)", AutoSize = true };
+        private readonly Button btnDeselectAll = new() { Text = "Deselect all (visible)", AutoSize = true };
+        private readonly Button btnClearAll = new() { Text = "Clear all selections", AutoSize = true };
+
+        // --- Row 3: advanced options ---
+        private readonly CheckBox chkMaxCoverage = new()
+        {
+            Text = "Return ALL owned (incl. F2P you played, free subs/giveaways & unvetted)",
+            Checked = true,
+            AutoSize = true
+        };
+        private readonly CheckBox chkIncludePlayedFree = new() { Text = "include_played_free_games", Checked = true, AutoSize = true };
+        private readonly CheckBox chkIncludeFreeSub = new() { Text = "include_free_sub", Checked = true, AutoSize = true };
+        private readonly CheckBox chkSkipUnvetted = new() { Text = "skip_unvetted_apps (skip)", Checked = false, AutoSize = true };
+        private readonly Button btnAdvancedHelp = new() { Text = "?", Width = 30, Height = 28 };
+
+        // --- Row 4: list ---
         private readonly CheckedListBox clbGames = new() { Dock = DockStyle.Fill, CheckOnClick = true };
 
-        // Small top-row “Forget” and its help button (near the API key)
-        private readonly Button btnForgetTop = new() { Text = "Forget", Width = 74, Height = 28 };
-        private readonly Button btnForgetHelp = new()
-        {
-            Text = "?",
-            Width = 28,
-            Height = 28,
-            FlatStyle = FlatStyle.Flat,
-            Margin = new Padding(2, 2, 0, 0)
-        };
+        // --- Row 5: bottom controls ---
+        private readonly Button btnImportCsv = new() { Text = "Import selections (.csv)", AutoSize = true };
+        private readonly Button btnImportHelp = new() { Text = "?", Width = 30, Height = 28 };
+        private readonly Button btnExport = new() { Text = "Export", AutoSize = true };
 
-        // --- Bottom controls ---
-        private readonly Button btnImportCsv = new() { Text = "Import selections (.csv)" };
-        private readonly Button btnExport = new() { Text = "Export (games.ps1 + start.bat + selected_games.csv)" };
-        private readonly Button btnImportHelp = new()
-        {
-            Text = "?",
-            Width = 28,
-            Height = 28,
-            FlatStyle = FlatStyle.Flat,
-            Margin = new Padding(2, 2, 0, 0)
-        };
-        private readonly Label lblStatus = new() { AutoSize = true };
-
-        // Group size selector 1–32
         private readonly NumericUpDown nudGroupSize = new()
         {
             Minimum = 1,
@@ -60,20 +67,15 @@ namespace idle_master_game_picker
             Increment = 1,
             Width = 60
         };
-        private readonly Label lblGroupSize = new() { Text = "Games per group:", AutoSize = true, Padding = new Padding(12, 6, 6, 0) };
-
-        // NEW: per-category run seconds (1..86400) and cooldown seconds (0..3600)
         private readonly NumericUpDown nudRunSeconds = new()
         {
             Minimum = 1,
-            Maximum = 86400, // 24h
+            Maximum = 86400,
             Value = 3600,
             DecimalPlaces = 0,
             Increment = 60,
             Width = 80
         };
-        private readonly Label lblRunSeconds = new() { Text = "Run seconds:", AutoSize = true, Padding = new Padding(12, 6, 6, 0) };
-
         private readonly NumericUpDown nudCooldownSeconds = new()
         {
             Minimum = 0,
@@ -83,29 +85,12 @@ namespace idle_master_game_picker
             Increment = 5,
             Width = 80
         };
-        private readonly Label lblCooldownSeconds = new() { Text = "Cooldown seconds:", AutoSize = true, Padding = new Padding(12, 6, 6, 0) };
 
-        // --- Advanced parameter controls ---
-        private readonly CheckBox chkMaxCoverage = new()
-        {
-            Text = "Return ALL owned (incl. F2P you played, free subs/giveaways & unvetted)",
-            Checked = true,
-            AutoSize = true
-        };
-        private readonly CheckBox chkIncludePlayedFree = new() { Text = "include_played_free_games", Checked = true };
-        private readonly CheckBox chkIncludeFreeSub = new() { Text = "include_free_sub", Checked = true };
-        private readonly CheckBox chkSkipUnvetted = new() { Text = "skip_unvetted_apps (skip)", Checked = false };
+        // --- Status bar ---
+        private readonly StatusStrip statusStrip = new();
+        private readonly ToolStripStatusLabel lblStatus = new() { Text = "Ready" };
 
-        // --- Help button + tooltip system ---
-        private readonly Button btnAdvancedHelp = new()
-        {
-            Text = "?",
-            Width = 28,
-            Height = 28,
-            FlatStyle = FlatStyle.Flat,
-            Margin = new Padding(12, 2, 0, 0)
-        };
-
+        // --- Tooltips ---
         private readonly ToolTip tip = new()
         {
             AutomaticDelay = 200,
@@ -114,10 +99,13 @@ namespace idle_master_game_picker
             ReshowDelay = 100
         };
 
+        // --- Search debounce ---
+        private readonly System.Windows.Forms.Timer filterTimer = new() { Interval = 250 };
+
         // --- In-memory state ---
         private List<Game> allGames = new();
         private readonly HashSet<int> selectedAppIds = new(); // persistent selection across filters
-        private bool _suppressItemCheck; // prevents double-counting on programmatic checks
+        private bool _suppressItemCheck;                      // prevents double-counting on programmatic checks
 
         // --- Reused HttpClient ---
         private static readonly HttpClient Http = new()
@@ -128,55 +116,146 @@ namespace idle_master_game_picker
         public Form1()
         {
             InitializeComponent();
+
+            // Set the font first so all controls are created and measured with it.
+            Font = new Font("Segoe UI", 9.5f);
+            BackColor = BgForm;
+            ForeColor = FgText;
+
             Text = "Idle Master Game Picker";
             Width = 1100;
             Height = 740;
+            MinimumSize = new Size(900, 560);
             StartPosition = FormStartPosition.CenterScreen;
 
             try { Http.DefaultRequestHeaders.UserAgent.ParseAdd("IdleMasterGamePicker/1.0 (+winforms)"); } catch { }
 
-            // Layout root
+            BuildLayout();
+            WireEvents();
+            SetupTooltips();
+
+            TryLoadSavedCredentials();
+            ApplyMaxCoverageMode();
+
+            ApplyTheme(this);
+            lblStatus.Text = "Ready";
+        }
+
+        // ---------------- Layout ----------------
+
+        private static FlowLayoutPanel MakeRow()
+        {
+            return new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 0, 0, 6)
+            };
+        }
+
+        private static Label MakeLabel(string text, int left = 0)
+        {
+            return new Label
+            {
+                Text = text,
+                AutoSize = true,
+                Margin = new Padding(left, 8, 6, 0)
+            };
+        }
+
+        private void BuildLayout()
+        {
             var tlp = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = 4,
+                RowCount = 5,
                 Padding = new Padding(10)
             };
-            tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // 0 = top
-            tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // 1 = advanced
-            tlp.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // 2 = list
-            tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // 3 = bottom
-            Controls.Add(tlp);
+            tlp.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // 0 = credentials
+            tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // 1 = search
+            tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // 2 = advanced
+            tlp.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // 3 = list
+            tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // 4 = bottom
 
-            // Top row
-            var top = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
-            top.Controls.Add(new Label { Text = "API key:", AutoSize = true, Padding = new Padding(0, 6, 6, 0) });
-            top.Controls.Add(txtApiKey);
+            // Row 0: credentials
             txtApiKey.UseSystemPasswordChar = true;
-            top.Controls.Add(btnForgetTop);
-            top.Controls.Add(btnForgetHelp);
-            top.Controls.Add(new Label { Text = "Steam ID / URL / Vanity:", AutoSize = true, Padding = new Padding(12, 6, 6, 0) });
-            top.Controls.Add(txtIdentity);
-            top.Controls.Add(btnFetch);
-            top.Controls.Add(txtSearch);
-            top.Controls.Add(btnSelectAll);
-            top.Controls.Add(btnDeselectAll);
-            top.Controls.Add(btnClearAll);
-            tlp.Controls.Add(top, 0, 0);
+            var rowCreds = MakeRow();
+            rowCreds.Controls.Add(MakeLabel("API key:"));
+            rowCreds.Controls.Add(txtApiKey);
+            rowCreds.Controls.Add(btnForgetTop);
+            rowCreds.Controls.Add(btnForgetHelp);
+            rowCreds.Controls.Add(MakeLabel("Steam ID / URL / Vanity:", 12));
+            rowCreds.Controls.Add(txtIdentity);
+            rowCreds.Controls.Add(btnFetch);
+            tlp.Controls.Add(rowCreds, 0, 0);
 
-            // Advanced row
-            var advanced = new GroupBox { Text = "Advanced (optional)", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
-            var advFlow = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Fill, Padding = new Padding(6) };
+            // Row 1: search and selection buttons
+            var rowSearch = MakeRow();
+            rowSearch.Controls.Add(txtSearch);
+            rowSearch.Controls.Add(btnSelectAll);
+            rowSearch.Controls.Add(btnDeselectAll);
+            rowSearch.Controls.Add(btnClearAll);
+            tlp.Controls.Add(rowSearch, 0, 1);
+
+            // Row 2: advanced options
+            var advanced = new GroupBox
+            {
+                Text = "Advanced (optional)",
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 0, 0, 6)
+            };
+            var advFlow = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = true,
+                Dock = DockStyle.Fill,
+                Padding = new Padding(6)
+            };
             advFlow.Controls.Add(chkMaxCoverage);
             advFlow.Controls.Add(chkIncludePlayedFree);
             advFlow.Controls.Add(chkIncludeFreeSub);
             advFlow.Controls.Add(chkSkipUnvetted);
             advFlow.Controls.Add(btnAdvancedHelp);
             advanced.Controls.Add(advFlow);
-            tlp.Controls.Add(advanced, 0, 1);
+            tlp.Controls.Add(advanced, 0, 2);
 
-            // Tooltips
+            // Row 3: list
+            clbGames.BorderStyle = BorderStyle.None;
+            clbGames.IntegralHeight = false;
+            clbGames.Margin = new Padding(0, 0, 0, 6);
+            tlp.Controls.Add(clbGames, 0, 3);
+
+            // Row 4: bottom controls
+            var rowBottom = MakeRow();
+            rowBottom.Margin = new Padding(0);
+            rowBottom.Controls.Add(btnImportCsv);
+            rowBottom.Controls.Add(btnImportHelp);
+            rowBottom.Controls.Add(MakeLabel("Games per group:", 12));
+            rowBottom.Controls.Add(nudGroupSize);
+            rowBottom.Controls.Add(MakeLabel("Run seconds:", 12));
+            rowBottom.Controls.Add(nudRunSeconds);
+            rowBottom.Controls.Add(MakeLabel("Cooldown seconds:", 12));
+            rowBottom.Controls.Add(nudCooldownSeconds);
+            rowBottom.Controls.Add(btnExport);
+            tlp.Controls.Add(rowBottom, 0, 4);
+
+            // Status bar. Add the Fill control first and the Bottom control last,
+            // so the status bar is docked first and the table fills the remaining space.
+            statusStrip.Items.Add(lblStatus);
+            Controls.Add(tlp);
+            Controls.Add(statusStrip);
+        }
+
+        private void SetupTooltips()
+        {
             tip.SetToolTip(chkMaxCoverage, "When ON: forces include_played_free_games=1, include_free_sub=1, skip_unvetted_apps=false and locks those options.");
             tip.SetToolTip(chkIncludePlayedFree, "include_played_free_games: include Free-to-Play titles you have played.");
             tip.SetToolTip(chkIncludeFreeSub, "include_free_sub: include games from free subs, giveaways, trials, etc.");
@@ -184,60 +263,41 @@ namespace idle_master_game_picker
             tip.SetToolTip(btnAdvancedHelp, "What do these advanced options mean?");
             tip.SetToolTip(btnForgetTop, "Delete the locally stored encrypted API key and identity, and clear the text fields.");
             tip.SetToolTip(btnForgetHelp, "What does 'Forget' do?");
+            tip.SetToolTip(btnImportCsv, "Import a list of appids from a CSV file and check them in the list.");
             tip.SetToolTip(btnImportHelp, "What does Import (.csv) do?");
-            tip.SetToolTip(nudGroupSize, "How many games per category in the exported PowerShell script (1–32).");
+            tip.SetToolTip(btnExport, "Creates games.ps1, start.bat and selected_games.csv in a folder you choose.");
+            tip.SetToolTip(nudGroupSize, "How many games per category in the exported PowerShell script (1-32).");
             tip.SetToolTip(nudRunSeconds, "How long to run each category (in seconds).");
             tip.SetToolTip(nudCooldownSeconds, "Pause between categories (in seconds).");
+        }
 
+        private void WireEvents()
+        {
             btnAdvancedHelp.Click += (_, __) => ShowAdvancedHelp();
             chkMaxCoverage.CheckedChanged += (_, __) => ApplyMaxCoverageMode();
             btnForgetTop.Click += (_, __) => ForgetSavedCredentials();
             btnForgetHelp.Click += (_, __) => ShowForgetHelp();
 
-            ApplyMaxCoverageMode();
-
-            // Middle
-            tlp.Controls.Add(clbGames, 0, 2);
-
-            // Bottom row
-            var bottom = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
-            bottom.Controls.Add(btnImportCsv);
-            bottom.Controls.Add(btnImportHelp);
-
-            bottom.Controls.Add(lblGroupSize);
-            bottom.Controls.Add(nudGroupSize);
-
-            bottom.Controls.Add(lblRunSeconds);
-            bottom.Controls.Add(nudRunSeconds);
-
-            bottom.Controls.Add(lblCooldownSeconds);
-            bottom.Controls.Add(nudCooldownSeconds);
-
-            bottom.Controls.Add(btnExport);
-            bottom.Controls.Add(lblStatus);
-            tlp.Controls.Add(bottom, 0, 3);
-
-            // Events
             btnFetch.Click += async (_, __) => await FetchGamesAsync();
             btnExport.Click += (_, __) => ExportAll();
             btnImportCsv.Click += (_, __) => ImportSelectionsCsv();
             btnImportHelp.Click += (_, __) => ShowImportHelp();
-            txtSearch.TextChanged += (_, __) => ApplyFilter();
+
+            // Debounced search: the list refreshes 250 ms after the last key press.
+            filterTimer.Tick += (_, __) => { filterTimer.Stop(); ApplyFilter(); };
+            txtSearch.TextChanged += (_, __) => { filterTimer.Stop(); filterTimer.Start(); };
+
             btnSelectAll.Click += (_, __) => SelectAllVisible();
             btnDeselectAll.Click += (_, __) => DeselectAllVisible();
             btnClearAll.Click += (_, __) => ClearAllSelections();
             clbGames.ItemCheck += ClbGames_ItemCheck;
 
+            // Save credentials when the window closes (does nothing if both fields are empty,
+            // for example right after pressing Forget).
+            FormClosing += (_, __) => SaveCurrentCredentialsIfAny();
+
             txtIdentity.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) btnFetch.PerformClick(); };
             txtApiKey.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) btnFetch.PerformClick(); };
-
-            TryLoadSavedCredentials();
-
-            lblStatus.Text = "Ready";
-
-            ApplyDarkThemeToForm();
-            ApplyDarkThemeRecursive(this);
-            FixLayout();
         }
 
         private void ApplyMaxCoverageMode()
@@ -247,18 +307,13 @@ namespace idle_master_game_picker
                 chkIncludePlayedFree.Checked = true;
                 chkIncludeFreeSub.Checked = true;
                 chkSkipUnvetted.Checked = false;
+            }
 
-                chkIncludePlayedFree.Enabled = false;
-                chkIncludeFreeSub.Enabled = false;
-                chkSkipUnvetted.Enabled = false;
-            }
-            else
-            {
-                chkIncludePlayedFree.Enabled = true;
-                chkIncludeFreeSub.Enabled = true;
-                chkSkipUnvetted.Enabled = true;
-            }
-            ApplyFilter();
+            // AutoCheck = false keeps the box readable (not greyed out) but locked.
+            bool editable = !chkMaxCoverage.Checked;
+            chkIncludePlayedFree.AutoCheck = editable;
+            chkIncludeFreeSub.AutoCheck = editable;
+            chkSkipUnvetted.AutoCheck = editable;
         }
 
         // ---------------- Steam API ----------------
@@ -279,6 +334,9 @@ namespace idle_master_game_picker
                 return;
             }
 
+            // Save right away so the key is remembered even if the request fails.
+            SaveCurrentCredentialsIfAny();
+
             try
             {
                 UseWaitCursor = true;
@@ -286,7 +344,11 @@ namespace idle_master_game_picker
                 lblStatus.Text = "Resolving SteamID...";
 
                 var steamId = await ResolveSteamIdAsync(key, identity);
-                if (steamId == null) return;
+                if (steamId == null)
+                {
+                    lblStatus.Text = "Could not resolve SteamID.";
+                    return;
+                }
 
                 lblStatus.Text = "Fetching games...";
 
@@ -299,9 +361,9 @@ namespace idle_master_game_picker
                     "language=en"
                 };
 
-                bool includePlayedFree = chkMaxCoverage.Checked ? true : chkIncludePlayedFree.Checked;
-                bool includeFreeSub = chkMaxCoverage.Checked ? true : chkIncludeFreeSub.Checked;
-                bool skipUnvetted = chkMaxCoverage.Checked ? false : chkSkipUnvetted.Checked;
+                bool includePlayedFree = chkMaxCoverage.Checked || chkIncludePlayedFree.Checked;
+                bool includeFreeSub = chkMaxCoverage.Checked || chkIncludeFreeSub.Checked;
+                bool skipUnvetted = !chkMaxCoverage.Checked && chkSkipUnvetted.Checked;
 
                 qp.Add($"include_played_free_games={(includePlayedFree ? "1" : "0")}");
                 qp.Add($"include_free_sub={(includeFreeSub ? "1" : "0")}");
@@ -315,16 +377,20 @@ namespace idle_master_game_picker
                 if (root?.Response?.Games == null)
                 {
                     allGames = new();
-                    selectedAppIds.Clear();
                     ApplyFilter();
-                    lblStatus.Text = "No games found.";
+                    lblStatus.Text = "No games found (is the profile's game list public?).";
                     return;
                 }
 
                 allGames = root.Response.Games;
-                selectedAppIds.Clear();
+
+                // Keep earlier selections (for example from an imported CSV),
+                // but drop ids that are not in the newly loaded library.
+                var validIds = new HashSet<int>(allGames.Select(g => g.AppId));
+                selectedAppIds.RemoveWhere(id => !validIds.Contains(id));
+
                 ApplyFilter();
-                lblStatus.Text = $"Loaded {allGames.Count} games.";
+                lblStatus.Text = $"Loaded {allGames.Count} games. Selected {selectedAppIds.Count}.";
 
                 SaveCurrentCredentialsIfAny();
             }
@@ -401,6 +467,7 @@ namespace idle_master_game_picker
         }
 
         // ---------------- Filtering ----------------
+
         private void ApplyFilter()
         {
             var q = txtSearch.Text.Trim();
@@ -425,7 +492,7 @@ namespace idle_master_game_picker
 
             lblStatus.Text = string.IsNullOrEmpty(q)
                 ? $"Loaded {allGames.Count} games. Selected {selectedAppIds.Count}."
-                : $"Showing {clbGames.Items.Count} / {allGames.Count} (filter active)";
+                : $"Showing {clbGames.Items.Count} / {allGames.Count} (filter active). Selected {selectedAppIds.Count}.";
         }
 
         private void ClbGames_ItemCheck(object? sender, ItemCheckEventArgs e)
@@ -489,7 +556,9 @@ namespace idle_master_game_picker
         }
 
         // ---------------- Export / Import ----------------
+
         private static string PsSingleQuoted(string? s) => (s ?? "").Replace("'", "''");
+
         private static string CsvEscape(string? s)
         {
             s ??= "";
@@ -535,7 +604,7 @@ namespace idle_master_game_picker
             ps.AppendLine(")");
             ps.AppendLine();
 
-            // --- Normalize to array-of-arrays (fix single-category/flattened case) ---
+            // Normalize to array-of-arrays (fix single-category/flattened case)
             ps.AppendLine("# --- Normalize to array-of-arrays (fix single-category/flattened case) ---");
             ps.AppendLine("if ($gameCategories.Count -gt 0) {");
             ps.AppendLine("    $first = $gameCategories[0]");
@@ -548,7 +617,7 @@ namespace idle_master_game_picker
             ps.AppendLine("}");
             ps.AppendLine();
 
-            // Inject configurable timers
+            // Configurable timers
             ps.AppendLine($"$runSeconds = {runSeconds}");
             ps.AppendLine($"$cooldownSeconds = {cooldownSeconds}");
             ps.AppendLine();
@@ -564,7 +633,7 @@ namespace idle_master_game_picker
             ps.AppendLine("}");
             ps.AppendLine();
 
-            // Start-Games: launch ALL games in category at once (also when only one category exists)
+            // Start-Games: launch ALL games in the category at once
             ps.AppendLine("function Start-Games {");
             ps.AppendLine("    param ($gameList)");
             ps.AppendLine();
@@ -648,8 +717,11 @@ namespace idle_master_game_picker
             var batPath = Path.Combine(fbd.SelectedPath, "start.bat");
             var csvPath = Path.Combine(fbd.SelectedPath, "selected_games.csv");
 
-            File.WriteAllText(ps1Path, ps.ToString(), new UTF8Encoding(true));
-            var batContent = @"@echo off
+            try
+            {
+                File.WriteAllText(ps1Path, ps.ToString(), new UTF8Encoding(true));
+
+                var batContent = @"@echo off
 title Steam Idle Starter
 chcp 65001 >NUL
 color 0A
@@ -658,10 +730,15 @@ echo Starting PowerShell idle script...
 powershell -ExecutionPolicy Bypass -NoProfile -File ""%~dp0games.ps1""
 echo.
 pause";
-            File.WriteAllText(batPath, batContent, new UTF8Encoding(false));
-
-            var csvText = csv.ToString();
-            File.WriteAllText(csvPath, csvText, new UTF8Encoding(true));
+                File.WriteAllText(batPath, batContent, new UTF8Encoding(false));
+                File.WriteAllText(csvPath, csv.ToString(), new UTF8Encoding(true));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Export failed:\n{ex.Message}", "Export error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                lblStatus.Text = "Export failed.";
+                return;
+            }
 
             MessageBox.Show(
                 $"Created files:\n\n{ps1Path}\n{batPath}\n{csvPath}",
@@ -686,9 +763,9 @@ pause";
             int imported = 0;
             try
             {
-                foreach (var raw in File.ReadLines(ofd.FileName, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)))
+                foreach (var raw in File.ReadLines(ofd.FileName, Encoding.UTF8))
                 {
-                    var line = raw.Trim();
+                    var line = raw.Trim().TrimStart('\uFEFF');
                     if (string.IsNullOrWhiteSpace(line)) continue;
 
                     if (line.StartsWith("appid", StringComparison.OrdinalIgnoreCase))
@@ -719,12 +796,16 @@ pause";
             }
         }
 
-        // ---------------- Encrypted persistence (DPAPI + machine-specific entropy) ----------------
+        // ---------------- Encrypted persistence (DPAPI, current user + entropy) ----------------
 
         private static string GetStoragePath()
         {
-            var fn = "idle_master_game_picker.dat";
-            return Path.Combine(Path.GetTempPath(), fn);
+            // AppData\Roaming is not cleaned automatically, unlike the TEMP folder.
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "IdleMasterGamePicker");
+            Directory.CreateDirectory(dir);
+            return Path.Combine(dir, "idle_master_game_picker.dat");
         }
 
         private static byte[] GetMachineEntropy()
@@ -758,10 +839,10 @@ pause";
                 var plain = Encoding.UTF8.GetBytes(json);
 
                 var entropy = GetMachineEntropy();
-                var encrypted = ProtectedData.Protect(plain, entropy, DataProtectionScope.LocalMachine);
+                var encrypted = ProtectedData.Protect(plain, entropy, DataProtectionScope.CurrentUser);
                 var b64 = Convert.ToBase64String(encrypted);
 
-                File.WriteAllText(GetStoragePath(), b64, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                File.WriteAllText(GetStoragePath(), b64, new UTF8Encoding(false));
                 lblStatus.Text = "Encrypted settings saved.";
             }
             catch (Exception ex)
@@ -778,12 +859,12 @@ pause";
                 var path = GetStoragePath();
                 if (!File.Exists(path)) return (null, null);
 
-                var b64 = File.ReadAllText(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)).Trim();
+                var b64 = File.ReadAllText(path, Encoding.UTF8).Trim().TrimStart('\uFEFF');
                 if (string.IsNullOrEmpty(b64)) return (null, null);
 
                 var encrypted = Convert.FromBase64String(b64);
                 var entropy = GetMachineEntropy();
-                var plain = ProtectedData.Unprotect(encrypted, entropy, DataProtectionScope.LocalMachine);
+                var plain = ProtectedData.Unprotect(encrypted, entropy, DataProtectionScope.CurrentUser);
                 var json = Encoding.UTF8.GetString(plain);
 
                 var creds = JsonSerializer.Deserialize<PersistedCredentials>(json);
@@ -793,7 +874,13 @@ pause";
             catch (CryptographicException)
             {
                 try { File.Delete(GetStoragePath()); } catch { }
-                lblStatus.Text = "Saved settings could not be decrypted (machine-specific key mismatch).";
+                lblStatus.Text = "Saved settings could not be decrypted (different user or machine).";
+                return (null, null);
+            }
+            catch (FormatException)
+            {
+                try { File.Delete(GetStoragePath()); } catch { }
+                lblStatus.Text = "Saved settings file was corrupted and was removed.";
                 return (null, null);
             }
             catch (Exception ex)
@@ -843,31 +930,32 @@ pause";
             lblStatus.Text = "Saved credentials forgotten.";
         }
 
+        // ---------------- Help dialogs ----------------
+
         private void ShowForgetHelp()
         {
             var text =
 @"About Steam Web API key and 'Forget' option
 
-► What is the Steam Web API key?
+What is the Steam Web API key?
   The API key is a unique identifier that allows this app to
-  securely request your public Steam data (like your owned games).
-  It is tied to your Steam account but it does NOT give full access
-  to your account or library — it’s read-only.
+  request your public Steam data (like your owned games).
+  It does NOT give full access to your account or library.
 
-► Where can I get it?
+Where can I get it?
   1. Go to https://steamcommunity.com/dev/apikey while logged in.
-  2. If you haven’t created one before, enter any domain name (for example 'localhost')
-     and click ‘Register’.
+  2. If you have not created one before, enter any domain name
+     (for example 'localhost') and click 'Register'.
   3. Copy the key shown on that page and paste it into the
      'Steam Web API key' field in this app.
 
-► What does 'Forget saved credentials' do?
-  • Deletes the local encrypted file that stores your API key and ID
-    (saved in your TEMP folder as idle_master_game_picker.dat).
-  • Clears the API key and identity fields in this window.
-  • Does NOT contact Steam or revoke your key online — it only
+What does 'Forget' do?
+  - Deletes the local encrypted file that stores your API key and ID
+    (saved in %APPDATA%\IdleMasterGamePicker\idle_master_game_picker.dat).
+  - Clears the API key and identity fields in this window.
+  - Does NOT contact Steam or revoke your key online. It only
     removes local data on this computer.
-  • After forgetting, you can always re-enter your key again later.";
+  - You can always enter your key again later.";
             MessageBox.Show(this, text, "About Steam API key and 'Forget' option", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
@@ -876,23 +964,44 @@ pause";
             var text =
 @"About 'Import selections (.csv)'
 
-► What it does:
-  This button lets you import a list of previously saved games
-  from a CSV file (for example, one created by this app's Export feature).
+What it does:
+  Imports a list of previously saved games from a CSV file
+  (for example, one created by this app's Export feature).
 
-► How to use it:
+How to use it:
   1. Click 'Export' in this app to generate 'selected_games.csv'.
-  2. Later, or on another computer, click 'Import (.csv)' and
-     select that same file.
-  3. The app will automatically check those games in the list
-     if they exist in your Steam library.
+  2. Later, or on another computer, click 'Import selections (.csv)'
+     and select that same file.
+  3. The app checks those games in the list if they exist in
+     your Steam library.
 
-► Notes:
-  • The file must have a column named 'appid' (the Steam AppID).
-  • Duplicate entries are ignored automatically.
-  • Import only affects the local selection — it does NOT modify
+Notes:
+  - The first column must be the Steam AppID (header name 'appid').
+  - Duplicate entries are ignored automatically.
+  - Import only affects the local selection. It does NOT modify
     your Steam account or any external data.";
             MessageBox.Show(this, text, "About Import (.csv)", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void ShowAdvancedHelp()
+        {
+            var text =
+@"Advanced parameters for IPlayerService/GetOwnedGames/v1:
+
+Return ALL owned (master switch)
+  When ON (default): forces include_played_free_games=1, include_free_sub=1,
+  and skip_unvetted_apps=false, and locks the three options below.
+
+include_played_free_games
+  Includes Free-to-Play titles that you have played (claimed/initialized).
+
+include_free_sub
+  Includes games tied to free subscriptions, giveaways, trials, or betas.
+
+skip_unvetted_apps
+  If true, the API skips unvetted/less-public apps.
+  Leave unchecked to include as much as possible.";
+            MessageBox.Show(this, text, "About Advanced Options", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         // ---------------- Helpers ----------------
@@ -923,121 +1032,71 @@ pause";
             }
         }
 
-        private void ShowAdvancedHelp()
-        {
-            var text =
-@"Advanced parameters for IPlayerService/GetOwnedGames/v1:
+        // ---------------- Dark theme (single pass) ----------------
 
-• Return ALL owned (master switch)
-  When ON (default): forces include_played_free_games=1, include_free_sub=1,
-  and skip_unvetted_apps=false, and locks the three options below.
-
-• include_played_free_games
-  Includes Free-to-Play titles that you have played (claimed/initialized).
-
-• include_free_sub
-  Includes games tied to free subscriptions, giveaways, trials, or betas.
-
-• skip_unvetted_apps
-  If true, the API skips unvetted/less-public apps.
-  Leave unchecked to include as much as possible.";
-            MessageBox.Show(this, text, "About Advanced Options", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
-
-        // ---------------- Dark theme ----------------
-
-        private void ApplyDarkThemeToForm()
-        {
-            BackColor = Color.FromArgb(32, 32, 35);
-            ForeColor = Color.Gainsboro;
-            Font = new Font("Segoe UI", 10);
-        }
-
-        private void ApplyDarkThemeRecursive(Control parent)
+        private void ApplyTheme(Control parent)
         {
             foreach (Control c in parent.Controls)
             {
                 switch (c)
                 {
                     case TextBox tb:
-                        tb.BackColor = Color.FromArgb(50, 50, 55);
-                        tb.ForeColor = Color.WhiteSmoke;
+                        tb.BackColor = BgInput;
+                        tb.ForeColor = FgInput;
                         tb.BorderStyle = BorderStyle.FixedSingle;
                         break;
                     case CheckedListBox clb:
-                        clb.BackColor = Color.FromArgb(45, 47, 48);
-                        clb.ForeColor = Color.WhiteSmoke;
+                        clb.BackColor = BgList;
+                        clb.ForeColor = FgInput;
                         break;
                     case Button btn:
-                        btn.BackColor = Color.FromArgb(70, 72, 75);
-                        btn.ForeColor = Color.WhiteSmoke;
                         btn.FlatStyle = FlatStyle.Flat;
-                        btn.FlatAppearance.BorderColor = Color.FromArgb(90, 92, 94);
-                        break;
-                    case Label lbl:
-                        lbl.ForeColor = Color.Gainsboro;
-                        break;
-                    case GroupBox gb:
-                        gb.ForeColor = Color.Gainsboro;
-                        break;
-                    case CheckBox ck:
-                        ck.ForeColor = Color.Gainsboro;
+                        btn.FlatAppearance.BorderSize = 1;
+                        btn.FlatAppearance.BorderColor = BorderButton;
+                        btn.BackColor = BgButton;
+                        btn.ForeColor = FgInput;
+                        btn.UseVisualStyleBackColor = false;
                         break;
                     case NumericUpDown nud:
-                        nud.BackColor = Color.FromArgb(50, 50, 55);
-                        nud.ForeColor = Color.WhiteSmoke;
+                        nud.BackColor = BgInput;
+                        nud.ForeColor = FgInput;
+                        break;
+                    case StatusStrip ss:
+                        ss.BackColor = BgForm;
+                        ss.ForeColor = FgText;
+                        foreach (ToolStripItem item in ss.Items)
+                        {
+                            item.ForeColor = FgText;
+                            item.BackColor = BgForm;
+                        }
+                        break;
+                    case Label:
+                    case GroupBox:
+                    case CheckBox:
+                        c.ForeColor = FgText;
                         break;
                 }
+
                 if (c.HasChildren)
-                    ApplyDarkThemeRecursive(c);
+                    ApplyTheme(c);
             }
         }
 
-        private void FixLayout()
-        {
-            foreach (Control c in this.AllControls())
-            {
-                switch (c)
-                {
-                    case Button b:
-                        b.FlatStyle = FlatStyle.Flat;
-                        b.FlatAppearance.BorderSize = 1;
-                        b.BackColor = Color.FromArgb(80, 80, 85);
-                        b.ForeColor = Color.WhiteSmoke;
-                        b.Font = new Font("Segoe UI", 9, FontStyle.Bold);
-                        break;
-                    case TextBox t:
-                        t.BackColor = Color.FromArgb(50, 50, 55);
-                        t.ForeColor = Color.WhiteSmoke;
-                        t.BorderStyle = BorderStyle.FixedSingle;
-                        break;
-                    case Label l:
-                        l.ForeColor = Color.WhiteSmoke;
-                        break;
-                }
-            }
-        }
+        // ---------------- Designer-style initializer ----------------
 
         private void InitializeComponent()
         {
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(Form1));
             SuspendLayout();
-            // 
+            //
             // Form1
-            // 
+            //
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(284, 261);
             Icon = (Icon)resources.GetObject("appIcon")!;
             Name = "Form1";
             ResumeLayout(false);
-        }
-    }
-
-    public static class ControlExtensions
-    {
-        public static IEnumerable<Control> AllControls(this Control control)
-        {
-            var controls = control.Controls.Cast<Control>();
-            return controls.SelectMany(AllControls).Concat(controls);
         }
     }
 
