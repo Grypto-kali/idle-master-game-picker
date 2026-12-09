@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32; // for MachineGuid entropy
@@ -86,6 +87,17 @@ namespace idle_master_game_picker
             Width = 80
         };
 
+        // --- Export target: operating system and idling tool ---
+        private const int OsWindows = 0;
+        private const int OsLinux = 1;
+        private const int ToolSteamIdle = 0;
+        private const int ToolAsf = 1;
+
+        private readonly ComboBox cboTargetOs = new() { DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed };
+        private readonly ComboBox cboTargetTool = new() { DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed };
+        private readonly Label lblAsfBot = MakeLabel("ASF bot:", 12);
+        private readonly TextBox txtAsfBot = new() { Text = "ASF", Width = 100 };
+
         // --- Status bar ---
         private readonly StatusStrip statusStrip = new();
         private readonly ToolStripStatusLabel lblStatus = new() { Text = "Ready" };
@@ -131,6 +143,7 @@ namespace idle_master_game_picker
             try { Http.DefaultRequestHeaders.UserAgent.ParseAdd("IdleMasterGamePicker/1.0 (+winforms)"); } catch { }
 
             BuildLayout();
+            InitExportTargets();
             WireEvents();
             SetupTooltips();
 
@@ -244,7 +257,23 @@ namespace idle_master_game_picker
             rowBottom.Controls.Add(nudRunSeconds);
             rowBottom.Controls.Add(MakeLabel("Cooldown seconds:", 12));
             rowBottom.Controls.Add(nudCooldownSeconds);
-            rowBottom.Controls.Add(btnExport);
+
+            // Export controls in their own panel, so they stay together when the row wraps.
+            var exportGroup = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = new Padding(0)
+            };
+            exportGroup.Controls.Add(MakeLabel("Export for:", 12));
+            exportGroup.Controls.Add(cboTargetOs);
+            exportGroup.Controls.Add(cboTargetTool);
+            exportGroup.Controls.Add(lblAsfBot);
+            exportGroup.Controls.Add(txtAsfBot);
+            exportGroup.Controls.Add(btnExport);
+            rowBottom.Controls.Add(exportGroup);
             tlp.Controls.Add(rowBottom, 0, 4);
 
             // Status bar. Add the Fill control first and the Bottom control last,
@@ -265,8 +294,14 @@ namespace idle_master_game_picker
             tip.SetToolTip(btnForgetHelp, "What does 'Forget' do?");
             tip.SetToolTip(btnImportCsv, "Import a list of appids from a CSV file and check them in the list.");
             tip.SetToolTip(btnImportHelp, "What does Import (.csv) do?");
-            tip.SetToolTip(btnExport, "Creates games.ps1, start.bat and selected_games.csv in a folder you choose.");
-            tip.SetToolTip(nudGroupSize, "How many games per category in the exported PowerShell script (1-32).");
+            tip.SetToolTip(btnExport, "Creates the idle script(s) and selected_games.csv for the chosen operating system and tool, in a folder you choose.");
+            tip.SetToolTip(nudGroupSize, "How many games per category in the exported script (1-32).");
+            tip.SetToolTip(cboTargetOs, "Operating system the exported scripts will run on.");
+            tip.SetToolTip(cboTargetTool,
+                "steam-idle.exe: the original format, Windows only (needs Idle Master Extended's steam-idle.exe and a running Steam client).\n" +
+                "ArchiSteamFarm (ASF): idles through ASF, no Steam client needed.\n" +
+                "Linux exports always use ASF.");
+            tip.SetToolTip(txtAsfBot, "Name of the ASF bot (the config file name without .json). 'ASF' means all bots.");
             tip.SetToolTip(nudRunSeconds, "How long to run each category (in seconds).");
             tip.SetToolTip(nudCooldownSeconds, "Pause between categories (in seconds).");
         }
@@ -282,6 +317,10 @@ namespace idle_master_game_picker
             btnExport.Click += (_, __) => ExportAll();
             btnImportCsv.Click += (_, __) => ImportSelectionsCsv();
             btnImportHelp.Click += (_, __) => ShowImportHelp();
+            cboTargetOs.DrawItem += DrawDarkComboItem;
+            cboTargetTool.DrawItem += DrawDarkComboItem;
+            cboTargetOs.SelectedIndexChanged += (_, __) => UpdateExportTargetUi();
+            cboTargetTool.SelectedIndexChanged += (_, __) => UpdateExportTargetUi();
 
             // Debounced search: the list refreshes 250 ms after the last key press.
             filterTimer.Tick += (_, __) => { filterTimer.Stop(); ApplyFilter(); };
@@ -567,6 +606,87 @@ namespace idle_master_game_picker
             return s;
         }
 
+        private void InitExportTargets()
+        {
+            cboTargetOs.Items.AddRange(new object[] { "Windows", "Linux" });
+            cboTargetTool.Items.AddRange(new object[] { "steam-idle.exe", "ArchiSteamFarm (ASF)" });
+            FitComboToItems(cboTargetOs);
+            FitComboToItems(cboTargetTool);
+
+            // Running under Wine usually means the user is on Linux, so default to Linux + ASF there.
+            if (IsRunningUnderWine())
+            {
+                cboTargetOs.SelectedIndex = OsLinux;
+                cboTargetTool.SelectedIndex = ToolAsf;
+            }
+            else
+            {
+                cboTargetOs.SelectedIndex = OsWindows;
+                cboTargetTool.SelectedIndex = ToolSteamIdle;
+            }
+            UpdateExportTargetUi();
+        }
+
+        private static bool IsRunningUnderWine()
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(@"Software\Wine", false);
+                return key != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void UpdateExportTargetUi()
+        {
+            // steam-idle.exe is Windows-only, so Linux exports always use ASF.
+            bool linux = cboTargetOs.SelectedIndex == OsLinux;
+            if (linux && cboTargetTool.SelectedIndex != ToolAsf)
+                cboTargetTool.SelectedIndex = ToolAsf;
+            cboTargetTool.Enabled = !linux;
+
+            bool asf = cboTargetTool.SelectedIndex == ToolAsf;
+            lblAsfBot.Visible = asf;
+            txtAsfBot.Visible = asf;
+        }
+
+        // Makes a combo box wide enough for its longest item, plus the drop-down arrow.
+        private static void FitComboToItems(ComboBox cbo)
+        {
+            cbo.ItemHeight = cbo.Font.Height + 4;
+            int widest = 0;
+            foreach (var item in cbo.Items)
+                widest = Math.Max(widest, TextRenderer.MeasureText(item?.ToString() ?? "", cbo.Font).Width);
+            cbo.Width = widest + SystemInformation.VerticalScrollBarWidth + 16;
+            cbo.DropDownWidth = cbo.Width;
+        }
+
+        // Draws combo box items in the dark theme. The closed box is drawn without the
+        // blue selection highlight; only the hovered row in the open list is highlighted.
+        private void DrawDarkComboItem(object? sender, DrawItemEventArgs e)
+        {
+            if (sender is not ComboBox cbo)
+                return;
+
+            bool inDropDownList = (e.State & DrawItemState.ComboBoxEdit) == 0;
+            bool highlighted = inDropDownList && (e.State & DrawItemState.Selected) != 0;
+
+            using (var back = new SolidBrush(highlighted ? BgButton : BgInput))
+                e.Graphics.FillRectangle(back, e.Bounds);
+
+            if (e.Index < 0)
+                return;
+
+            var text = cbo.Items[e.Index]?.ToString() ?? "";
+            var fore = cbo.Enabled ? FgInput : Color.FromArgb(150, 150, 150);
+            var bounds = new Rectangle(e.Bounds.X + 4, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height);
+            TextRenderer.DrawText(e.Graphics, text, cbo.Font, bounds, fore,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
         private void ExportAll()
         {
             var selected = allGames.Where(g => selectedAppIds.Contains(g.AppId))
@@ -582,11 +702,145 @@ namespace idle_master_game_picker
             int runSeconds = Math.Max(1, Math.Min(86400, (int)nudRunSeconds.Value));
             int cooldownSeconds = Math.Max(0, Math.Min(3600, (int)nudCooldownSeconds.Value));
 
+            // Linux exports always use ASF (steam-idle.exe is Windows-only).
+            bool linux = cboTargetOs.SelectedIndex == OsLinux;
+            bool asf = linux || cboTargetTool.SelectedIndex == ToolAsf;
+
+            // The bot name is written into the scripts, so only allow safe characters.
+            string bot = "ASF";
+            if (asf)
+            {
+                bot = txtAsfBot.Text.Trim();
+                if (bot.Length == 0) bot = "ASF";
+                if (!Regex.IsMatch(bot, @"^[A-Za-z0-9_.,\-]+$"))
+                {
+                    MessageBox.Show(
+                        "The ASF bot name may only contain letters, numbers and the characters _ . , -\n" +
+                        "Use 'ASF' to target all bots.",
+                        "Invalid bot name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+
+            var chunks = Chunk(selected, groupSize).ToList();
+
+            var csv = new StringBuilder();
+            csv.Append("appid,name\n");
+            foreach (var g in selected)
+                csv.Append($"{g.AppId},{CsvEscape(g.Name ?? $"App {g.AppId}")}\n");
+
+            // File name + content. Line endings are normalized per target OS when writing.
+            var files = new List<(string Name, string Content)>
+            {
+                ("selected_games.csv", csv.ToString())
+            };
+
+            string nextSteps;
+            if (linux)
+            {
+                files.Add(("idle_asf.sh", FillTemplate(AsfShTemplate, bot, groupSize, runSeconds, cooldownSeconds)));
+                nextSteps =
+                    "Start ASF (./ArchiSteamFarm) and wait until it has logged in, then open a terminal " +
+                    "in this folder and run:\n\n" +
+                    "  chmod +x idle_asf.sh\n" +
+                    "  ./idle_asf.sh\n\n" +
+                    "In the ASF bot config, keep GamesPlayedWhileIdle empty and set " +
+                    "FarmingPreferences to FarmingPausedByDefault.";
+            }
+            else if (!asf)
+            {
+                files.Add(("games.ps1", BuildSteamIdlePs(chunks, runSeconds, cooldownSeconds)));
+                files.Add(("start.bat", BuildStartBat("games.ps1")));
+                nextSteps =
+                    "Put these files in the same folder as steam-idle.exe, start Steam, then run start.bat.";
+            }
+            else
+            {
+                files.Add(("idle_asf.ps1", FillTemplate(AsfPsTemplate, bot, groupSize, runSeconds, cooldownSeconds)));
+                files.Add(("start.bat", BuildStartBat("idle_asf.ps1")));
+                nextSteps =
+                    "Start ArchiSteamFarm.exe and wait until it has logged in, then run start.bat.\n\n" +
+                    "In the ASF bot config, keep GamesPlayedWhileIdle empty and set " +
+                    "FarmingPreferences to FarmingPausedByDefault.";
+            }
+
+            using var fbd = new FolderBrowserDialog
+            {
+                Description = asf
+                    ? "Select the folder where the files will be created (for example the ASF folder)."
+                    : "Select the folder where steam-idle.exe is located."
+            };
+            if (fbd.ShowDialog(this) != DialogResult.OK)
+                return;
+
+            var written = new List<string>();
+            try
+            {
+                foreach (var (name, content) in files)
+                {
+                    var path = Path.Combine(fbd.SelectedPath, name);
+                    var text = NormalizeLineEndings(content, linux);
+
+                    // Windows: UTF-8 with BOM so Windows PowerShell 5.1 reads non-ASCII game names
+                    // correctly (start.bat stays without BOM, as before). Linux: UTF-8 without BOM.
+                    bool bom = !linux && !name.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
+                    File.WriteAllText(path, text, new UTF8Encoding(bom));
+                    written.Add(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Export failed:\n{ex.Message}", "Export error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                lblStatus.Text = "Export failed.";
+                return;
+            }
+
+            MessageBox.Show(
+                $"Created files:\n\n{string.Join("\n", written)}\n\nNext steps:\n{nextSteps}",
+                "Export complete",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+
+            lblStatus.Text =
+                $"Exported {selected.Count} games in {chunks.Count} groups (size {groupSize}) " +
+                $"for {cboTargetOs.Text} / {cboTargetTool.Text}. Run {runSeconds}s, cooldown {cooldownSeconds}s.";
+        }
+
+        private static string NormalizeLineEndings(string text, bool linux)
+        {
+            var lf = text.Replace("\r\n", "\n");
+            return linux ? lf : lf.Replace("\n", "\r\n");
+        }
+
+        private static string BuildStartBat(string scriptName)
+        {
+            return "@echo off\n" +
+                   "title Steam Idle Starter\n" +
+                   "chcp 65001 >NUL\n" +
+                   "color 0A\n" +
+                   "cd /d \"%~dp0\"\n" +
+                   "echo Starting PowerShell idle script...\n" +
+                   $"powershell -ExecutionPolicy Bypass -NoProfile -File \"%~dp0{scriptName}\"\n" +
+                   "echo.\n" +
+                   "pause";
+        }
+
+        private static string FillTemplate(string template, string bot, int groupSize, int runSeconds, int cooldownSeconds)
+        {
+            return template
+                .Replace("@@BOT@@", bot)
+                .Replace("@@GROUP_SIZE@@", groupSize.ToString())
+                .Replace("@@RUN_SECONDS@@", runSeconds.ToString())
+                .Replace("@@COOLDOWN_SECONDS@@", cooldownSeconds.ToString());
+        }
+
+        // Original format: PowerShell script that launches steam-idle.exe for each game.
+        private static string BuildSteamIdlePs(List<List<Game>> chunks, int runSeconds, int cooldownSeconds)
+        {
             var ps = new StringBuilder();
             ps.AppendLine("# Auto-generated by Steam Games Picker");
             ps.AppendLine("$gameCategories = @(");
 
-            var chunks = Chunk(selected, groupSize).ToList();
             for (int ci = 0; ci < chunks.Count; ci++)
             {
                 var chunk = chunks[ci];
@@ -701,53 +955,311 @@ namespace idle_master_game_picker
             ps.AppendLine("    Write-Host \"Restarting loop...\"");
             ps.AppendLine("}");
 
-            var csv = new StringBuilder();
-            csv.AppendLine("appid,name");
-            foreach (var g in selected)
-                csv.AppendLine($"{g.AppId},{CsvEscape(g.Name ?? $"App {g.AppId}")}");
-
-            using var fbd = new FolderBrowserDialog
-            {
-                Description = "Select the folder where files will be created."
-            };
-            if (fbd.ShowDialog(this) != DialogResult.OK)
-                return;
-
-            var ps1Path = Path.Combine(fbd.SelectedPath, "games.ps1");
-            var batPath = Path.Combine(fbd.SelectedPath, "start.bat");
-            var csvPath = Path.Combine(fbd.SelectedPath, "selected_games.csv");
-
-            try
-            {
-                File.WriteAllText(ps1Path, ps.ToString(), new UTF8Encoding(true));
-
-                var batContent = @"@echo off
-title Steam Idle Starter
-chcp 65001 >NUL
-color 0A
-cd /d ""%~dp0""
-echo Starting PowerShell idle script...
-powershell -ExecutionPolicy Bypass -NoProfile -File ""%~dp0games.ps1""
-echo.
-pause";
-                File.WriteAllText(batPath, batContent, new UTF8Encoding(false));
-                File.WriteAllText(csvPath, csv.ToString(), new UTF8Encoding(true));
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Export failed:\n{ex.Message}", "Export error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                lblStatus.Text = "Export failed.";
-                return;
-            }
-
-            MessageBox.Show(
-                $"Created files:\n\n{ps1Path}\n{batPath}\n{csvPath}",
-                "Export complete",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
-
-            lblStatus.Text = $"Exported {selected.Count} games in {chunks.Count} groups (size {groupSize}). Run {runSeconds}s, cooldown {cooldownSeconds}s.";
+            return ps.ToString();
         }
+
+        // ---------------- Script templates ----------------
+        // Placeholders: @@BOT@@, @@GROUP_SIZE@@, @@RUN_SECONDS@@, @@COOLDOWN_SECONDS@@ (see FillTemplate).
+        // Raw string literals: the content starts at column 0, so the closing """ is at column 0 too.
+
+        // Linux + ASF: idle_asf.sh
+        private const string AsfShTemplate = """
+#!/usr/bin/env bash
+# Generated by Idle Master Game Picker (Linux + ArchiSteamFarm).
+#
+# Reads selected_games.csv and idles the games in groups (max 32) through
+# ArchiSteamFarm (ASF): play a group for RUN_SECONDS, stop it, wait
+# COOLDOWN_SECONDS, move to the next group, and loop forever.
+#
+# Requirements:
+#   - ASF running on this machine (IPC enabled, default http://localhost:1242)
+#   - In the bot config: GamesPlayedWhileIdle empty,
+#     FarmingPreferences = FarmingPausedByDefault
+#
+# Usage:
+#   chmod +x idle_asf.sh
+#   ./idle_asf.sh [path/to/selected_games.csv]
+#
+# The defaults below come from the export settings. They can be overridden
+# with environment variables, e.g.:
+#   BOT=mybot RUN_SECONDS=7200 ./idle_asf.sh
+#
+# Optional: ASF_URL=http://localhost:1242, ASF_PASSWORD=... (only if
+# IPCPassword is set in ASF.json)
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CSV="${1:-$SCRIPT_DIR/selected_games.csv}"
+ASF_URL="${ASF_URL:-http://localhost:1242}"
+ASF_PASSWORD="${ASF_PASSWORD:-}"
+BOT="${BOT:-@@BOT@@}"
+GROUP_SIZE="${GROUP_SIZE:-@@GROUP_SIZE@@}"
+RUN_SECONDS="${RUN_SECONDS:-@@RUN_SECONDS@@}"
+COOLDOWN_SECONDS="${COOLDOWN_SECONDS:-@@COOLDOWN_SECONDS@@}"
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+command -v curl >/dev/null || die "curl is not installed."
+[[ -f "$CSV" ]] || die "File not found: $CSV"
+[[ "$GROUP_SIZE" =~ ^[0-9]+$ ]] && (( GROUP_SIZE >= 1 && GROUP_SIZE <= 32 )) \
+    || die "GROUP_SIZE must be a number between 1 and 32."
+[[ "$RUN_SECONDS" =~ ^[0-9]+$ ]] || die "RUN_SECONDS must be a number."
+[[ "$COOLDOWN_SECONDS" =~ ^[0-9]+$ ]] || die "COOLDOWN_SECONDS must be a number."
+
+# Read "appid,name" rows (skip header, strip BOM and CR).
+# The name is everything after the first comma; quoted names
+# ("Name, with comma") are unquoted and "" becomes ".
+APPIDS=()
+NAMES=()
+while IFS= read -r line; do
+    appid="${line%%,*}"
+    [[ "$appid" =~ ^[0-9]+$ ]] || continue
+    name=""
+    [[ "$line" == *,* ]] && name="${line#*,}"
+    if [[ "$name" == \"*\" ]]; then
+        name="${name:1:${#name}-2}"
+        name="${name//\"\"/\"}"
+    fi
+    APPIDS+=("$appid")
+    NAMES+=("${name:-App $appid}")
+done < <(sed '1s/^\xEF\xBB\xBF//' "$CSV" | tr -d '\r' | tail -n +2)
+(( ${#APPIDS[@]} > 0 )) || die "No app IDs found in $CSV."
+
+# Send one command to ASF and print its reply.
+asf_command() {
+    local cmd="$1"
+    local auth=()
+    [[ -n "$ASF_PASSWORD" ]] && auth=(-H "Authentication: $ASF_PASSWORD")
+    local reply
+    if ! reply=$(curl -sS --max-time 30 -X POST "$ASF_URL/Api/Command" \
+            -H "Content-Type: application/json" "${auth[@]}" \
+            -d "{\"Command\": \"$cmd\"}" 2>&1); then
+        echo "  Could not reach ASF: $reply" >&2
+        return 1
+    fi
+    # Show only the "Result" text if present, otherwise the raw reply.
+    local result
+    result=$(printf '%s' "$reply" | sed -n 's/.*"Result":"\([^"]*\)".*/\1/p')
+    result="${result:-$reply}"
+    # The play reply repeats every app ID; shorten it.
+    if [[ "$result" == *"Playing selected"* ]]; then
+        result="${result%%Playing*}games started"
+    fi
+    echo "  ASF: $result"
+}
+
+countdown() {
+    local seconds="$1" key
+    while (( seconds > 0 )); do
+        printf '\r  Time remaining: %02d:%02d:%02d  (press y to skip) ' \
+            $(( seconds / 3600 )) $(( seconds % 3600 / 60 )) $(( seconds % 60 ))
+        if [[ -t 0 ]]; then
+            # Interactive terminal: wait 1 second for a key press.
+            if read -r -s -n 1 -t 1 key 2>/dev/null && [[ "$key" == "y" ]]; then
+                echo; echo "  Skipped."
+                return
+            fi
+        else
+            # No terminal (e.g. started in the background): just sleep.
+            sleep 1
+        fi
+        seconds=$(( seconds - 1 ))
+    done
+    echo
+}
+
+cleanup() {
+    echo
+    echo "Stopping idling..."
+    asf_command "reset $BOT" || true
+    exit 0
+}
+trap cleanup INT TERM
+
+# Check that ASF is running before starting.
+asf_command "version" >/dev/null \
+    || die "ASF is not responding at $ASF_URL. Start ASF first (./ArchiSteamFarm)."
+
+TOTAL_GROUPS=$(( (${#APPIDS[@]} + GROUP_SIZE - 1) / GROUP_SIZE ))
+echo "Loaded ${#APPIDS[@]} games from $CSV"
+echo "Bot: $BOT | groups: $TOTAL_GROUPS | group size: $GROUP_SIZE | run: ${RUN_SECONDS}s | cooldown: ${COOLDOWN_SECONDS}s"
+echo "Press Ctrl+C to stop."
+
+ROUND=1
+while true; do
+    for (( i = 0; i < ${#APPIDS[@]}; i += GROUP_SIZE )); do
+        group=("${APPIDS[@]:i:GROUP_SIZE}")
+        ids=$(IFS=,; echo "${group[*]}")
+        echo
+        echo "[Round $ROUND] Group $(( i / GROUP_SIZE + 1 ))/$TOTAL_GROUPS: ${#group[@]} games"
+        for (( j = 0; j < ${#group[@]}; j++ )); do
+            printf '  %s (ID: %s)\n' "${NAMES[i + j]}" "${group[j]}"
+        done
+        asf_command "play $BOT $ids" || true
+        countdown "$RUN_SECONDS"
+
+        echo "Stopping group..."
+        asf_command "reset $BOT" || true
+        countdown "$COOLDOWN_SECONDS"
+    done
+    ROUND=$(( ROUND + 1 ))
+done
+""";
+
+        // Windows + ASF: idle_asf.ps1
+        private const string AsfPsTemplate = """
+# Generated by Idle Master Game Picker (Windows + ArchiSteamFarm).
+#
+# Idles the games in selected_games.csv in groups (max 32) through
+# ArchiSteamFarm (ASF): play a group for RunSeconds, stop it, wait
+# CooldownSeconds, move to the next group, and loop forever.
+# Ctrl+C stops idling.
+#
+# Requirements:
+#   - ASF running on this machine (IPC enabled, default http://localhost:1242)
+#   - In the bot config: GamesPlayedWhileIdle empty,
+#     FarmingPreferences = FarmingPausedByDefault
+#
+# Usage: double-click start.bat, or
+#   powershell -ExecutionPolicy Bypass -File idle_asf.ps1
+#   powershell -ExecutionPolicy Bypass -File idle_asf.ps1 -Bot mybot -RunSeconds 7200
+# The defaults below come from the export settings.
+
+param(
+    [string]$Csv = "",
+    [string]$Bot = "@@BOT@@",
+    [ValidateRange(1, 32)][int]$GroupSize = @@GROUP_SIZE@@,
+    [ValidateRange(1, 604800)][int]$RunSeconds = @@RUN_SECONDS@@,
+    [ValidateRange(0, 86400)][int]$CooldownSeconds = @@COOLDOWN_SECONDS@@,
+    [string]$AsfUrl = "http://localhost:1242",
+    [string]$AsfPassword = ""
+)
+
+$ErrorActionPreference = "Stop"
+
+# Resolve the script folder (works in Windows PowerShell 5.1 and PowerShell 7).
+$here = $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($here)) { $here = (Get-Location).Path }
+if ([string]::IsNullOrWhiteSpace($Csv)) { $Csv = Join-Path $here "selected_games.csv" }
+
+if (-not (Test-Path -LiteralPath $Csv)) {
+    Write-Host "ERROR: File not found: $Csv" -ForegroundColor Red
+    exit 1
+}
+
+# Import-Csv handles quoted names, commas inside names and the UTF-8 BOM.
+$games = @(
+    Import-Csv -LiteralPath $Csv -Encoding UTF8 |
+        Where-Object { $_.appid -match '^\d+$' } |
+        ForEach-Object {
+            $name = if ([string]::IsNullOrWhiteSpace($_.name)) { "App $($_.appid)" } else { $_.name }
+            [pscustomobject]@{ ID = $_.appid; Name = $name }
+        }
+)
+
+if ($games.Count -eq 0) {
+    Write-Host "ERROR: No app IDs found in $Csv" -ForegroundColor Red
+    exit 1
+}
+
+function Invoke-AsfCommand {
+    param([string]$Command)
+
+    $headers = @{}
+    if ($AsfPassword) { $headers["Authentication"] = $AsfPassword }
+    $body = @{ Command = $Command } | ConvertTo-Json -Compress
+
+    try {
+        $reply = Invoke-RestMethod -Method Post -Uri "$AsfUrl/Api/Command" `
+            -ContentType "application/json" -Headers $headers -Body $body -TimeoutSec 30
+    }
+    catch {
+        Write-Host "  Could not reach ASF: $($_.Exception.Message)" -ForegroundColor Red
+        return $false
+    }
+
+    $result = [string]$reply.Result
+    # The play reply repeats every app ID; shorten it.
+    if ($result -like "*Playing selected*") {
+        $result = $result.Substring(0, $result.IndexOf("Playing")) + "games started"
+    }
+    Write-Host "  ASF: $result"
+    return $true
+}
+
+function Start-Countdown {
+    param([int]$Seconds)
+
+    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $left = $Seconds - [int][math]::Floor($stopwatch.Elapsed.TotalSeconds)
+        if ($left -le 0) { break }
+
+        $time = [TimeSpan]::FromSeconds($left).ToString("hh\:mm\:ss")
+        Write-Host "`r  Time remaining: $time  (press y to skip) " -NoNewline
+
+        try {
+            if ([Console]::KeyAvailable) {
+                $key = [Console]::ReadKey($true).KeyChar
+                if ($key -eq 'y') {
+                    Write-Host ""
+                    Write-Host "  Skipped."
+                    return
+                }
+            }
+        }
+        catch {
+            # No interactive console (e.g. output redirected): just wait.
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    Write-Host ""
+}
+
+# Check that ASF is running before starting.
+if (-not (Invoke-AsfCommand "version")) {
+    Write-Host "ERROR: ASF is not responding at $AsfUrl. Start ArchiSteamFarm.exe first." -ForegroundColor Red
+    exit 1
+}
+
+$totalGroups = [math]::Ceiling($games.Count / $GroupSize)
+Write-Host "Loaded $($games.Count) games from $Csv"
+Write-Host "Bot: $Bot | groups: $totalGroups | group size: $GroupSize | run: ${RunSeconds}s | cooldown: ${CooldownSeconds}s"
+Write-Host "Press Ctrl+C to stop."
+
+$round = 1
+try {
+    while ($true) {
+        for ($i = 0; $i -lt $games.Count; $i += $GroupSize) {
+            $last = [math]::Min($i + $GroupSize, $games.Count) - 1
+            $group = @($games[$i..$last])
+            $groupNumber = [math]::Floor($i / $GroupSize) + 1
+
+            Write-Host ""
+            Write-Host "[Round $round] Group $groupNumber/${totalGroups}: $($group.Count) games"
+            foreach ($game in $group) {
+                Write-Host ("  {0} (ID: {1})" -f $game.Name, $game.ID)
+            }
+
+            $ids = ($group | ForEach-Object { $_.ID }) -join ","
+            [void](Invoke-AsfCommand "play $Bot $ids")
+            Start-Countdown $RunSeconds
+
+            Write-Host "Stopping group..."
+            [void](Invoke-AsfCommand "reset $Bot")
+            Start-Countdown $CooldownSeconds
+        }
+        $round++
+    }
+}
+finally {
+    # Runs also when the user presses Ctrl+C.
+    Write-Host ""
+    Write-Host "Stopping idling..."
+    [void](Invoke-AsfCommand "reset $Bot")
+}
+""";
 
         private void ImportSelectionsCsv()
         {
@@ -1060,6 +1572,11 @@ skip_unvetted_apps
                     case NumericUpDown nud:
                         nud.BackColor = BgInput;
                         nud.ForeColor = FgInput;
+                        break;
+                    case ComboBox cbo:
+                        cbo.FlatStyle = FlatStyle.Flat;
+                        cbo.BackColor = BgInput;
+                        cbo.ForeColor = FgInput;
                         break;
                     case StatusStrip ss:
                         ss.BackColor = BgForm;
