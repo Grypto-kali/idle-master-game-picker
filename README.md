@@ -9,7 +9,8 @@ It generates ready-to-use idle scripts for **Windows** or **Linux**, using eithe
 The scripts idle up to 32 games at a time, run each group for a set time (default 1 hour), then move on to the next group and loop forever.
 
 ---
-<img width="1910" height="1033" alt="image" src="https://github.com/user-attachments/assets/a7434bea-2116-4ea4-9380-a6864382622f" />
+<img width="2380" height="1567" alt="image" src="https://github.com/user-attachments/assets/089aa4ec-85f6-4e28-a352-a438fa24471e" />
+
 
 
 ## 📥 Download
